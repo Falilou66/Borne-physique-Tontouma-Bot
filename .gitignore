@@ -1,0 +1,13 @@
+# Configuration de CETTE borne : contient son organisation et l'adresse de son
+# serveur. Chaque borne a la sienne, aucune ne va dans le dépôt.
+.env
+
+venv/
+__pycache__/
+*.py[cod]
+
+# Journal local, avec rotation.
+journal/
+*.log
+
+.DS_Store

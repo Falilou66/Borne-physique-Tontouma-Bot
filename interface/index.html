@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TontumaBot — Borne</title>
+<style>
+/* ──────────────────────────────────────────────────────────────────────────
+   Écran de borne : HDMI, non tactile, lu DEBOUT à environ un mètre.
+   Tout est dimensionné pour ça — d'où des tailles qui paraissent énormes sur
+   un écran de bureau. Aucune police distante : le Pi peut être hors ligne.
+   ────────────────────────────────────────────────────────────────────────── */
+:root{
+  --fond:#0B1120; --fond-2:#131C2E; --trait:#25324a;
+  --texte:#EAF0F8; --doux:#9CB0CC;
+  --wolof:#21C98D; --francais:#4A8CFF; --marche:#8FA0BD;
+  --alerte:#F2A33C; --erreur:#F2685C;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--fond); color:var(--texte); overflow:hidden;
+  font-family:"Inter","Helvetica Neue",Arial,system-ui,sans-serif;
+  font-size:clamp(16px,1.6vh,22px); line-height:1.5;
+  display:flex; flex-direction:column;
+  /* Pas de sélection ni de curseur : personne ne touche cet écran. */
+  cursor:none; user-select:none;
+}
+
+/* ── Bandeau ─────────────────────────────────────────────────────────── */
+header{
+  display:flex; align-items:center; gap:1.2rem;
+  padding:1.6vh 3vw; border-bottom:1px solid var(--trait); flex:none;
+}
+.logo{
+  width:2.6em;height:2.6em;border-radius:.6em;flex:none;
+  background:linear-gradient(135deg,var(--wolof),var(--francais));
+  display:grid;place-items:center;font-weight:800;font-size:1.1em;color:#06101f;
+}
+header h1{font-size:1.3em;font-weight:650;letter-spacing:-.01em}
+header .sous{color:var(--doux);font-size:.85em}
+header .droite{margin-left:auto;display:flex;align-items:center;gap:1.4rem;color:var(--doux);font-size:.85em}
+.pastille{display:inline-block;width:.7em;height:.7em;border-radius:50%;background:var(--doux);margin-right:.5em}
+.pastille.ok{background:var(--wolof)}
+.pastille.ko{background:var(--erreur)}
+
+/* ── Scène ───────────────────────────────────────────────────────────── */
+main{flex:1;display:grid;place-items:center;padding:2vh 5vw;min-height:0}
+.vue{display:none;width:100%;max-width:1400px;text-align:center}
+.vue.actif{display:block}
+
+.grand{font-size:clamp(2.2rem,6.5vh,4.2rem);font-weight:700;line-height:1.15;letter-spacing:-.02em}
+.moyen{font-size:clamp(1.4rem,3.4vh,2.2rem);font-weight:600}
+.doux{color:var(--doux)}
+.espace{margin-top:2.5vh}
+
+/* ── Rappel des boutons physiques ────────────────────────────────────── */
+.boutons{display:flex;justify-content:center;gap:clamp(1rem,3vw,3rem);margin-top:5vh;flex-wrap:wrap}
+.bouton{
+  display:flex;flex-direction:column;align-items:center;gap:.9rem;
+  padding:2.2vh 2.4vw;border-radius:1rem;background:var(--fond-2);
+  border:2px solid var(--trait);min-width:clamp(150px,16vw,230px);
+}
+.bouton .pastille-gr{
+  width:clamp(52px,7vh,76px);height:clamp(52px,7vh,76px);border-radius:50%;
+  display:grid;place-items:center;font-weight:800;color:#06101f;
+  font-size:clamp(1.1rem,2.4vh,1.6rem);
+}
+.bouton.wo .pastille-gr{background:var(--wolof)}
+.bouton.fr .pastille-gr{background:var(--francais)}
+.bouton.po .pastille-gr{background:var(--marche)}
+.bouton .quoi{font-size:clamp(.95rem,2vh,1.25rem);font-weight:600}
+.bouton .comment{font-size:clamp(.8rem,1.5vh,1rem);color:var(--doux)}
+
+/* ── Écoute ──────────────────────────────────────────────────────────── */
+.onde{display:flex;justify-content:center;align-items:flex-end;gap:.6vw;height:14vh;margin-bottom:3vh}
+.onde span{
+  width:1.1vw;max-width:18px;min-width:7px;border-radius:99px;background:var(--wolof);
+  animation:vibrer 1s ease-in-out infinite;
+}
+body[data-langue="francais"] .onde span{background:var(--francais)}
+@keyframes vibrer{0%,100%{height:12%}50%{height:100%}}
+@media (prefers-reduced-motion:reduce){.onde span{animation:none;height:55%}}
+
+/* ── Réponse ─────────────────────────────────────────────────────────── */
+.echange{display:grid;grid-template-columns:1fr auto;gap:clamp(1.5rem,4vw,3.5rem);align-items:start;text-align:left}
+.question{
+  color:var(--doux);font-size:clamp(1rem,2.2vh,1.4rem);font-style:italic;
+  border-left:3px solid var(--trait);padding-left:1rem;margin-bottom:2.5vh;
+}
+/* La réponse est la seule chose que l'usager emporte — en la photographiant.
+   Elle doit rester lisible sur une photo prise de travers, au téléphone. */
+.reponse{font-size:clamp(1.5rem,4vh,2.6rem);font-weight:600;line-height:1.35}
+.qr{display:flex;flex-direction:column;align-items:center;gap:.8rem}
+.qr img{
+  width:clamp(140px,20vh,240px);height:auto;border-radius:.6rem;
+  background:#fff;padding:.8rem;image-rendering:pixelated;
+}
+.qr span{color:var(--doux);font-size:clamp(.8rem,1.5vh,1rem);text-align:center;max-width:22ch}
+
+/* ── Messages ────────────────────────────────────────────────────────── */
+.avis{
+  margin-top:3vh;padding:1.4vh 2vw;border-radius:.8rem;display:inline-block;
+  font-size:clamp(.95rem,2vh,1.3rem);
+}
+.avis.alerte{background:rgba(242,163,60,.14);color:var(--alerte)}
+.avis.erreur{background:rgba(242,104,92,.14);color:var(--erreur)}
+
+/* ── Pied ────────────────────────────────────────────────────────────── */
+footer{
+  flex:none;display:flex;justify-content:space-between;align-items:center;
+  padding:1.4vh 3vw;border-top:1px solid var(--trait);
+  color:var(--doux);font-size:clamp(.75rem,1.4vh,.95rem);
+}
+.jauge{display:flex;gap:.4rem}
+.jauge i{width:.8rem;height:.8rem;border-radius:50%;background:var(--trait)}
+.jauge i.pris{background:var(--doux)}
+</style>
+</head>
+<body data-langue="wolof">
+
+<header>
+  <div class="logo">T</div>
+  <div>
+    <h1>TontumaBot</h1>
+    <div class="sous" id="structure">Assistant administratif</div>
+  </div>
+  <div class="droite">
+    <span><i class="pastille" id="lien"></i><span id="lien-txt">Connexion…</span></span>
+  </div>
+</header>
+
+<main>
+  <!-- ÉTEINTE -->
+  <section class="vue" id="v-eteinte">
+    <div class="grand">Appuyez sur le bouton <span style="color:var(--marche)">⏻</span></div>
+    <div class="moyen doux espace">pour démarrer</div>
+  </section>
+
+  <!-- REPOS -->
+  <section class="vue" id="v-repos">
+    <div class="grand">Posez votre question</div>
+    <div class="moyen doux espace">Maintenez le bouton de votre langue pendant que vous parlez</div>
+    <div class="boutons">
+      <div class="bouton wo"><div class="pastille-gr">WO</div>
+        <div class="quoi">Wolof</div><div class="comment">Maintenez et parlez</div></div>
+      <div class="bouton fr"><div class="pastille-gr">FR</div>
+        <div class="quoi">Français</div><div class="comment">Maintenez et parlez</div></div>
+      <div class="bouton po"><div class="pastille-gr">⏻</div>
+        <div class="quoi">Terminer</div><div class="comment">Libère la borne</div></div>
+    </div>
+  </section>
+
+  <!-- ÉCOUTE -->
+  <section class="vue" id="v-ecoute">
+    <div class="onde" id="onde"></div>
+    <div class="grand" id="invite">Parlez…</div>
+    <div class="moyen doux espace">Relâchez le bouton quand vous avez fini</div>
+  </section>
+
+  <!-- TRAITEMENT -->
+  <section class="vue" id="v-traitement">
+    <div class="onde" id="onde2"></div>
+    <div class="grand">Un instant…</div>
+    <div class="moyen doux espace" id="progression">Recherche dans les documents</div>
+  </section>
+
+  <!-- RÉPONSE -->
+  <section class="vue" id="v-reponse">
+    <div class="echange">
+      <div>
+        <div class="question" id="question" hidden></div>
+        <div class="reponse" id="reponse"></div>
+      </div>
+      <div class="qr" id="bloc-qr" hidden>
+        <img id="qr" alt="Code à photographier">
+        <span>Photographiez ce code pour retrouver la démarche</span>
+      </div>
+    </div>
+    <div class="avis" id="avis" hidden></div>
+  </section>
+</main>
+
+<footer>
+  <span id="pied">Maintenez WO ou FR pour poser une autre question</span>
+  <span class="jauge" id="jauge"></span>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const VUES = ['eteinte', 'repos', 'ecoute', 'traitement', 'reponse'];
+
+  // Barres d'onde, générées une fois.
+  for (const cible of [$('onde'), $('onde2')]) {
+    for (let i = 0; i < 18; i++) {
+      const s = document.createElement('span');
+      s.style.animationDelay = (i * 0.07).toFixed(2) + 's';
+      s.style.animationDuration = (0.8 + (i % 4) * 0.18).toFixed(2) + 's';
+      cible.appendChild(s);
+    }
+  }
+
+  function rendre(e) {
+    document.body.dataset.langue = e.langue || 'wolof';
+    VUES.forEach(v => $('v-' + v).classList.toggle('actif', e.etat === v));
+
+    $('invite').textContent = e.invite || 'Parlez…';
+    $('progression').textContent = e.message || 'Recherche dans les documents';
+
+    const q = $('question');
+    q.textContent = e.question || '';
+    q.hidden = !e.question;
+
+    $('reponse').textContent = e.reponse || '';
+
+    const qr = $('bloc-qr');
+    if (e.qr_code) { $('qr').src = 'data:image/png;base64,' + e.qr_code; qr.hidden = false; }
+    else { qr.hidden = true; }
+
+    const avis = $('avis');
+    if (e.erreur) { avis.textContent = e.erreur; avis.className = 'avis erreur'; avis.hidden = false; }
+    else if (e.message && e.etat === 'reponse') { avis.textContent = e.message; avis.className = 'avis alerte'; avis.hidden = false; }
+    else { avis.hidden = true; }
+
+    // Jauge des questions restantes : une borne publique se libère, et
+    // l'usager doit le voir venir plutôt que d'être coupé sans prévenir.
+    const jauge = $('jauge');
+    jauge.innerHTML = '';
+    const max = e.max_questions || 10;
+    for (let i = 0; i < max; i++) {
+      const p = document.createElement('i');
+      if (i < (e.questions || 0)) p.className = 'pris';
+      jauge.appendChild(p);
+    }
+    $('pied').textContent = e.etat === 'eteinte'
+      ? 'Borne en veille'
+      : 'Maintenez WO ou FR pour poser une question';
+  }
+
+  function lien(ok) {
+    $('lien').className = 'pastille ' + (ok ? 'ok' : 'ko');
+    $('lien-txt').textContent = ok ? 'En service' : 'Hors service';
+  }
+
+  // Le flux se reconnecte tout seul : une borne tourne des semaines, et une
+  // coupure réseau de trois secondes ne doit pas laisser un écran figé.
+  function brancher() {
+    const src = new EventSource('/etat');
+    src.addEventListener('etat', m => { lien(true); try { rendre(JSON.parse(m.data)); } catch (e) {} });
+    src.onopen = () => lien(true);
+    src.onerror = () => { lien(false); src.close(); setTimeout(brancher, 2000); };
+  }
+  brancher();
+})();
+</script>
+</body>
+</html>

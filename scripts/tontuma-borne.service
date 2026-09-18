@@ -1,0 +1,29 @@
+# Démon de la borne : boutons, audio, réseau, et l'écran servi en local.
+#   sudo cp scripts/tontuma-borne.service /etc/systemd/system/
+#   sudo systemctl enable --now tontuma-borne
+[Unit]
+Description=Borne TontumaBot
+# Le réseau doit être VRAIMENT là : network.target est atteint avant que le
+# Wi-Fi n'ait une adresse, et la borne démarrerait en se croyant hors service.
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tontuma
+Group=tontuma
+# audio pour ALSA, gpio pour les boutons, video pour l'écran.
+SupplementaryGroups=audio gpio video
+WorkingDirectory=/opt/tontuma-borne
+ExecStart=/opt/tontuma-borne/venv/bin/python -m borne
+Restart=always
+RestartSec=5
+# Une borne publique tourne des semaines sans personne pour la relancer :
+# elle doit se remettre debout toute seule, sans que systemd abandonne après
+# quelques tentatives.
+StartLimitIntervalSec=0
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

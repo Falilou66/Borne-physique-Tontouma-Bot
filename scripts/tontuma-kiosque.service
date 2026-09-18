@@ -1,0 +1,23 @@
+# Affichage : Chromium en kiosque. Dépend du démon, qui sert la page.
+[Unit]
+Description=Écran de la borne TontumaBot
+After=tontuma-borne.service graphical.target
+Wants=tontuma-borne.service
+
+[Service]
+Type=simple
+User=tontuma
+Group=tontuma
+SupplementaryGroups=video render
+# Sur Raspberry Pi OS Bookworm, la session graphique est Wayland. Ces deux
+# variables doivent correspondre à la session réelle : `echo $WAYLAND_DISPLAY`
+# dans un terminal du bureau donne la bonne valeur.
+Environment=WAYLAND_DISPLAY=wayland-1
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+ExecStart=/opt/tontuma-borne/scripts/kiosque.sh
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=graphical.target

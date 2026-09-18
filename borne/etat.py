@@ -1,0 +1,301 @@
+"""Machine à états de la borne.
+
+    ÉTEINTE ──marche──▶ REPOS ──maintien WO/FR──▶ ÉCOUTE
+                          ▲                          │ relâchement
+                          │                          ▼
+                       AFFICHE ◀──fin de voix── RÉPONSE ◀── TRAITEMENT
+
+Trois boutons, un micro, et un écran qu'on ne peut pas toucher : toute
+l'interaction tient là-dedans. Les décisions qui comptent :
+
+**On parle en maintenant le bouton.** Pas de bascule, pas de détection de
+silence. Dans un hall, c'est le seul geste sans ambiguïté : l'usager voit quand
+la borne écoute, et rien ne continue à enregistrer parce qu'il a oublié
+d'appuyer une seconde fois.
+
+**La réponse reste affichée après avoir été dite.** Il n'y a ni ticket imprimé
+ni écran tactile pour revenir en arrière : l'écran est la seule chose que
+l'usager emporte, en la photographiant. Elle reste donc lisible
+`AFFICHAGE_REPONSE_S` secondes, et tout appui la fait disparaître plus tôt.
+
+**La borne n'écoute jamais pendant qu'elle parle.** Micro et haut-parleur sont
+sur la même façade : s'écouter soi-même donne du larsen et des transcriptions
+absurdes.
+"""
+import threading
+import time
+from typing import Callable, Optional
+
+from . import audio
+from .boutons import Boutons, FRANCAIS, MARCHE, WOLOF
+from .client import Serveur
+from .config import reglages
+from .journal import journal
+
+_log = journal("borne")
+
+ETEINTE, REPOS, ECOUTE, TRAITEMENT, REPONSE = "eteinte", "repos", "ecoute", "traitement", "reponse"
+
+LANGUES = {
+    WOLOF:    {"code": "wo", "nom": "wolof",    "invite": "Waxal ci wolof…"},
+    FRANCAIS: {"code": "fr", "nom": "français", "invite": "Parlez en français…"},
+}
+
+# Un frôlement n'est pas une question : en dessous, on ignore l'appui plutôt que
+# d'envoyer un souffle au serveur et de rendre une réponse au hasard.
+APPUI_MINIMAL_S = 0.35
+
+
+class Borne:
+    def __init__(self, sur_changement: Optional[Callable[[dict], None]] = None):
+        self.sur_changement = sur_changement
+        self.etat = ETEINTE
+        self.langue = WOLOF
+        self.question_texte = ""
+        self.reponse_texte = ""
+        self.qr_code = ""
+        self.message = ""
+        self.questions_posees = 0
+        self.erreur = ""
+
+        self.serveur = Serveur()
+        self.enregistreur = audio.Enregistreur()
+        self.lecteur = audio.Lecteur()
+        self.boutons = Boutons(sur_appui=self._appui, sur_relache=self._relache)
+
+        self._verrou = threading.Lock()
+        self._fil: Optional[threading.Thread] = None
+        self._minuteur: Optional[threading.Timer] = None
+        self._derniere_activite = time.monotonic()
+        self._surveillance = threading.Thread(target=self._surveiller, daemon=True)
+        self._surveillance.start()
+
+    # ── Publication de l'état vers l'écran ────────────────────────────────
+
+    def instantane(self) -> dict:
+        return {
+            "etat":      self.etat,
+            "langue":    self.langue,
+            "langue_nom": LANGUES[self.langue]["nom"],
+            "invite":    LANGUES[self.langue]["invite"],
+            "question":  self.question_texte,
+            "reponse":   self.reponse_texte,
+            "qr_code":   self.qr_code,
+            "message":   self.message,
+            "erreur":    self.erreur,
+            "questions": self.questions_posees,
+            "max_questions": reglages.MAX_QUESTIONS,
+            "organisation": reglages.ORGANIZATION_ID,
+        }
+
+    def _publier(self) -> None:
+        if self.sur_changement:
+            try:
+                self.sur_changement(self.instantane())
+            except Exception:  # noqa: BLE001
+                _log.exception("publication de l'état en échec")
+
+    def _aller(self, etat: str, message: str = "") -> None:
+        self.etat = etat
+        self.message = message
+        self._derniere_activite = time.monotonic()
+        _log.info("état → %s%s", etat, f" ({message})" if message else "")
+        self._publier()
+
+    # ── Boutons ───────────────────────────────────────────────────────────
+
+    def _appui(self, nom: str) -> None:
+        self._derniere_activite = time.monotonic()
+
+        if nom == MARCHE:
+            if self.etat == ETEINTE:
+                self.allumer()
+            elif self.lecteur.parle:
+                # Couper la parole est le geste le plus demandé sur une borne :
+                # l'usager a entendu ce qu'il voulait et veut enchaîner.
+                self._couper_parole()
+            else:
+                self.eteindre()
+            return
+
+        if nom in (WOLOF, FRANCAIS):
+            if self.etat == ETEINTE:
+                self.allumer()
+                return
+            if self.etat in (TRAITEMENT,):
+                return                      # une question est déjà en route
+            if self.lecteur.parle:
+                self._couper_parole()
+            self._commencer_ecoute(nom)
+
+    def _relache(self, nom: str, duree: float) -> None:
+        if nom in (WOLOF, FRANCAIS) and self.etat == ECOUTE:
+            self._terminer_ecoute(duree)
+
+    # ── Écoute ────────────────────────────────────────────────────────────
+
+    def _commencer_ecoute(self, nom: str) -> None:
+        self.langue = nom
+        self.erreur = ""
+        self.question_texte = ""
+        self.reponse_texte = ""
+        self.qr_code = ""
+        if not self.enregistreur.demarrer():
+            self.erreur = "Le microphone n'est pas disponible."
+            self._aller(REPOS)
+            return
+        audio.bip(880, 80)
+        self.boutons.voyant(nom, True)
+        self._aller(ECOUTE, LANGUES[nom]["invite"])
+
+    def _terminer_ecoute(self, duree: float) -> None:
+        self.boutons.voyant(self.langue, False)
+        chemin = self.enregistreur.arreter()
+
+        if duree < APPUI_MINIMAL_S or chemin is None:
+            audio.bip(330, 120)
+            self.erreur = "Maintenez le bouton pendant que vous parlez."
+            self._aller(REPOS)
+            return
+
+        audio.bip(660, 70)
+        self._aller(TRAITEMENT, "Question envoyée…")
+        self._fil = threading.Thread(target=self._traiter, args=(chemin,), daemon=True)
+        self._fil.start()
+
+    # ── Échange avec le serveur ───────────────────────────────────────────
+
+    def _traiter(self, chemin_wav: str) -> None:
+        langue = LANGUES[self.langue]["code"]
+        morceaux = 0
+        try:
+            for nom, donnees in self.serveur.demander_audio(chemin_wav, langue):
+                if nom == "etape":
+                    etape = donnees.get("step", "")
+                    if etape == "start" and donnees.get("question"):
+                        self.question_texte = donnees["question"]
+                        self._publier()
+                    elif etape == "alerte_langue":
+                        # Rien n'est corrigé en amont : la transcription est
+                        # déjà faite. On le dit à l'usager, sans quoi la réponse
+                        # va lui paraître absurde sans raison.
+                        self.erreur = ("Vous avez parlé en "
+                                       f"{donnees.get('detectee', '?')} mais le bouton "
+                                       f"{donnees.get('declaree', '?')} était pressé.")
+                        self._publier()
+                    else:
+                        self.message = _libelle(etape)
+                        self._publier()
+
+                elif nom == "texte":
+                    self.reponse_texte = donnees.get("response", "")
+                    self._aller(REPONSE, "")
+
+                elif nom == "morceau":
+                    morceaux += 1
+                    self.lecteur.enfiler(donnees["chemin"])
+
+                elif nom == "resultat":
+                    self.reponse_texte = donnees.get("response") or self.reponse_texte
+                    self.qr_code = donnees.get("qr_code") or ""
+                    if not morceaux and donnees.get("audio_url"):
+                        fichier = self.serveur._telecharger(donnees["audio_url"])
+                        if fichier:
+                            self.lecteur.enfiler(fichier)
+                    self._publier()
+
+                elif nom == "erreur":
+                    self.erreur = donnees.get("message", "Une erreur est survenue.")
+                    _log.error("erreur du serveur : %s", self.erreur)
+
+        except Exception as e:  # noqa: BLE001
+            _log.exception("échange en échec")
+            self.erreur = "Le service est momentanément indisponible."
+        finally:
+            audio.Enregistreur._supprimer(chemin_wav)
+
+        self.lecteur.terminer()
+        self.questions_posees += 1
+        self._aller(REPONSE, "")
+        # On attend la fin de la parole AVANT de lancer le compte à rebours
+        # d'affichage : sinon la réponse disparaîtrait pendant qu'elle est dite.
+        self.lecteur.attendre(timeout=180)
+        self._programmer_effacement()
+
+        if self.questions_posees >= reglages.MAX_QUESTIONS:
+            _log.info("limite de %d questions atteinte", reglages.MAX_QUESTIONS)
+            self.message = "Merci. La borne va se libérer."
+            self._publier()
+            threading.Timer(8.0, self.eteindre).start()
+
+    # ── Affichage et extinction ───────────────────────────────────────────
+
+    def _programmer_effacement(self) -> None:
+        if self._minuteur:
+            self._minuteur.cancel()
+        self._minuteur = threading.Timer(reglages.AFFICHAGE_REPONSE_S, self._effacer)
+        self._minuteur.daemon = True
+        self._minuteur.start()
+
+    def _effacer(self) -> None:
+        if self.etat == REPONSE:
+            self.reponse_texte = ""
+            self.qr_code = ""
+            self.question_texte = ""
+            self._aller(REPOS)
+
+    def _couper_parole(self) -> None:
+        self.lecteur.couper()
+        self._publier()
+
+    def allumer(self) -> None:
+        self.serveur.nouvelle_session()
+        self.questions_posees = 0
+        self.erreur = ""
+        self.boutons.voyant(MARCHE, True)
+        audio.bip(990, 70)
+        self._aller(REPOS)
+
+    def eteindre(self) -> None:
+        if self._minuteur:
+            self._minuteur.cancel()
+        self.lecteur.couper()
+        self.enregistreur.annuler()
+        self.serveur.fermer_session()
+        self.boutons.eteindre_tout()
+        self.question_texte = self.reponse_texte = self.qr_code = self.erreur = ""
+        self.questions_posees = 0
+        self._aller(ETEINTE)
+
+    # ── Inactivité ────────────────────────────────────────────────────────
+
+    def _surveiller(self) -> None:
+        """Libère la borne quand personne ne s'en sert.
+
+        Une borne publique laissée en session garde l'historique de l'usager
+        précédent : la question suivante d'un inconnu serait comprise à la
+        lumière de la sienne.
+        """
+        while True:
+            time.sleep(5)
+            if self.etat == ETEINTE:
+                continue
+            if time.monotonic() - self._derniere_activite > reglages.INACTIVITE_S:
+                _log.info("inactivité de %d s — extinction", reglages.INACTIVITE_S)
+                self.eteindre()
+
+    def fermer(self) -> None:
+        self.eteindre()
+        self.boutons.fermer()
+
+
+_LIBELLES = {
+    "stt": "Transcription…", "detect": "Analyse de la langue…",
+    "translate_in": "Traduction…", "intent": "Compréhension…",
+    "retrieval": "Recherche dans les documents…", "llm": "Rédaction de la réponse…",
+    "translate_out": "Traduction…", "tts": "Mise en voix…",
+}
+
+
+def _libelle(etape: str) -> str:
+    return _LIBELLES.get(etape, "")

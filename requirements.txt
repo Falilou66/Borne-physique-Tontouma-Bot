@@ -1,0 +1,20 @@
+# Dépendances de la borne. Volontairement courtes : une borne est installée par
+# un technicien, et chaque paquet est une occasion de panne à l'installation.
+
+# Dialogue HTTP et lecture du flux SSE.
+requests>=2.31
+
+# GPIO du Raspberry Pi 5.
+#
+# ⚠ RPi.GPIO NE FONCTIONNE PAS sur Pi 5 : le GPIO n'y est plus piloté par le SoC
+# mais par une puce séparée (RP1). RPi.GPIO s'importe sans erreur puis ne lit
+# jamais rien — une borne dont les boutons sont inertes, sans message.
+# gpiozero passe par lgpio, qui parle à la bonne puce.
+#
+# Ces deux lignes échouent à l'installation ailleurs que sur un Pi : sur un
+# poste de développement, installez seulement requests et mettez GPIO_SIMULE=true.
+gpiozero>=2.0 ; platform_machine == "aarch64"
+lgpio>=0.2 ; platform_machine == "aarch64"
+
+# Capture et restitution audio : arecord et aplay, du paquet système
+# alsa-utils. Rien à installer côté Python.
