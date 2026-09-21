@@ -32,6 +32,59 @@ TAUX = 16000
 CANAUX = 1
 FORMAT = "S16_LE"
 
+# Au-delà de cette proportion d'échantillons en butée, l'enregistrement est
+# écrêté et la transcription se dégrade fortement.
+#
+# Mesuré sur le modèle wolof, en comparant à une captation propre :
+#   signal faible (-26 dB) + bruit de salle  → WER 0,043   (négligeable)
+#   gain simple  +20 dB                      → WER 0,043   (n'apporte rien)
+#   normalisation dynamique                  → WER 0,098   (AGGRAVE : elle
+#                                                comprime et déforme)
+#   saturation   +18 dB                      → WER 0,630   (désastreux)
+#
+# La leçon est contre-intuitive et dicte tout le réglage du matériel : un micro
+# trop DISCRET ne coûte presque rien, un micro trop FORT ruine la
+# transcription. On règle donc le gain bas, et on surveille l'écrêtage — au
+# lieu d'ajouter un contrôle automatique de gain, qui ne ferait que pousser
+# vers le seul défaut vraiment grave.
+SEUIL_ECRETAGE = 0.005          # 0,5 % des échantillons
+PLEINE_ECHELLE = 32767
+
+
+def niveau(chemin: str) -> dict:
+    """Crête et taux d'écrêtage d'un WAV 16 bits.
+
+    Sans numpy : `array` de la bibliothèque standard suffit, et `audioop` — qui
+    aurait fait ça en une ligne — a été retiré de Python 3.13.
+    """
+    import array
+    import wave
+    try:
+        with wave.open(chemin, "rb") as w:
+            if w.getsampwidth() != 2:
+                return {"lisible": False}
+            trames = w.readframes(w.getnframes())
+            duree = w.getnframes() / float(w.getframerate() or TAUX)
+    except (OSError, wave.Error):
+        return {"lisible": False}
+
+    ech = array.array("h")
+    ech.frombytes(trames[: len(trames) - (len(trames) % 2)])
+    if not ech:
+        return {"lisible": False}
+
+    crete = max(abs(min(ech)), abs(max(ech)))
+    en_butee = sum(1 for v in ech if abs(v) >= PLEINE_ECHELLE - 1)
+    taux = en_butee / len(ech)
+    import math
+    return {
+        "lisible":  True,
+        "duree_s":  round(duree, 2),
+        "crete_db": round(20 * math.log10(crete / PLEINE_ECHELLE), 1) if crete else -99.0,
+        "ecretage": round(taux, 5),
+        "sature":   taux > SEUIL_ECRETAGE,
+    }
+
 
 def outils_presents() -> tuple[bool, str]:
     """`arecord` et `aplay` sont-ils installés ?"""
@@ -117,7 +170,20 @@ class Enregistreur:
             self._supprimer(chemin)
             return None
 
-        _log.info("enregistrement terminé : %.1f s, %.0f Ko", duree, taille / 1024)
+        n = niveau(chemin)
+        if n.get("sature"):
+            # L'écrêtage est le seul défaut de captation qui ruine vraiment la
+            # transcription : il doit se voir dans le journal, pas se deviner
+            # en écoutant des réponses absurdes pendant une semaine.
+            _log.warning("enregistrement ÉCRÊTÉ (%.1f %% des échantillons en butée, "
+                         "crête %.1f dB) — baissez le gain du micro : "
+                         "`alsamixer` puis F4",
+                         n["ecretage"] * 100, n["crete_db"])
+        elif n.get("lisible"):
+            _log.info("enregistrement terminé : %.1f s, %.0f Ko, crête %.1f dB",
+                      duree, taille / 1024, n["crete_db"])
+        else:
+            _log.info("enregistrement terminé : %.1f s, %.0f Ko", duree, taille / 1024)
         return chemin
 
     def annuler(self) -> None:

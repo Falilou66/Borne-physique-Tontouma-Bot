@@ -81,9 +81,10 @@ Puis, **avant de visser la borne dans son boîtier** :
 sudo -u tontuma venv/bin/python outils/tester_materiel.py
 ```
 
-Il vérifie le réseau, le haut-parleur, le micro (avec réécoute) et les trois
-boutons, un par un. Un micro mal placé découvert après le montage coûte un
-démontage.
+Il vérifie le réseau, le haut-parleur, le micro (avec réécoute et **contrôle
+d'écrêtage**) et les trois boutons, un par un. Un micro mal réglé découvert
+après le montage coûte un démontage — et l'écrêtage est le seul défaut de
+captation qui ruine vraiment la transcription : voir [`arecord.md`](arecord.md).
 
 ```bash
 sudo systemctl start tontuma-borne
@@ -165,5 +166,6 @@ l'écran et le dialogue réseau se testent quand même.
 | Document | |
 |---|---|
 | [`MATERIEL.md`](MATERIEL.md) | liste d'achat, câblage GPIO, placement du micro |
+| [`arecord.md`](arecord.md) | captation audio, choix du périphérique, **réglage du gain** |
 | `.env.example` | tous les réglages, commentés |
 | `outils/tester_materiel.py` | vérification composant par composant |

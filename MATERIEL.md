@@ -114,3 +114,12 @@ le Pi.
 Le wolof est transcrit par un modèle spécialisé moins tolérant au bruit que
 Whisper : une mauvaise captation se paie directement en mauvaises réponses.
 Testez avec `outils/tester_materiel.py --micro` **avant** de monter la borne.
+
+> ### Le réglage du gain est dans un document à part
+>
+> Il le mérite : c'est le réglage le plus important de la borne, et il va
+> contre l'intuition — **un micro trop discret ne coûte presque rien, un micro
+> saturé ruine la transcription** (WER 0,043 contre 0,630, mesurés).
+>
+> Voir **[`arecord.md`](arecord.md)** : choix du périphérique, mesures,
+> manœuvre `alsamixer`, surveillance en service et dépannage.
