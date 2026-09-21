@@ -174,11 +174,18 @@ class Borne:
                     etape = donnees.get("step", "")
                     if etape == "start" and donnees.get("question"):
                         self.question_texte = donnees["question"]
+                        # La transcription au journal : sans elle, une réponse
+                        # à côté de la plaque est indébogable à distance — on
+                        # ne sait pas si c'est le micro, le STT ou le RAG.
+                        # (Ajoutée directement sur la borne le 18/09, reprise
+                        # ici pour qu'un déploiement ne l'efface plus.)
+                        _log.info("transcription (%s) : %s", langue, self.question_texte)
                         self._publier()
                     elif etape == "alerte_langue":
                         # Rien n'est corrigé en amont : la transcription est
                         # déjà faite. On le dit à l'usager, sans quoi la réponse
                         # va lui paraître absurde sans raison.
+                        _log.info("alerte_langue brute : %s", donnees)
                         self.erreur = ("Vous avez parlé en "
                                        f"{donnees.get('detectee', '?')} mais le bouton "
                                        f"{donnees.get('declaree', '?')} était pressé.")
