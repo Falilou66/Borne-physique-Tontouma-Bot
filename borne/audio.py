@@ -225,10 +225,16 @@ class Lecteur:
         self._fini.set()
 
     def enfiler(self, chemin: str) -> None:
+        # `_stop` est remis à zéro AVANT le test de vivacité du fil, et non
+        # dedans. Sinon : `couper()` lève `_stop`, le fil met jusqu'à 0,3 s à
+        # s'en apercevoir (il dort sur `queue.get`), et un morceau enfilé dans
+        # cet intervalle trouve le fil encore vivant. On ne relance donc rien,
+        # `_stop` reste levé, le fil sort — et le morceau dort dans la file
+        # sans que personne ne le joue. Silence complet, aucune trace.
+        self._stop.clear()
         self._fini.clear()
         self._file.put(chemin)
         if self._fil is None or not self._fil.is_alive():
-            self._stop.clear()
             self._fil = threading.Thread(target=self._boucle, daemon=True)
             self._fil.start()
 
@@ -272,10 +278,27 @@ class Lecteur:
                 _log.warning("morceau introuvable : %s", chemin)
                 continue
             try:
+                t0 = time.time()
                 self._proc = subprocess.Popen(
                     ["aplay", "-D", self.peripherique, "-q", chemin],
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                self._proc.wait()
+                # `communicate` plutôt que `wait` : la sortie d'erreur est un
+                # tuyau, et un `wait` qui ne le lit pas se bloque dès qu'aplay
+                # le remplit. Le contenu sert aussi à dire POURQUOI ça n'a pas
+                # joué, au lieu de laisser un silence sans explication.
+                _, err = self._proc.communicate()
+                code = self._proc.returncode
+                if code != 0:
+                    detail = (err or b"").decode(errors="replace").strip()
+                    _log.warning("aplay a rendu %d sur %s — %s", code,
+                                 self.peripherique,
+                                 detail.splitlines()[-1][:120] if detail else "sans message")
+                else:
+                    # Une lecture réussie ne laissait AUCUNE trace, et l'on ne
+                    # pouvait donc pas distinguer « ça a joué mais personne
+                    # n'écoutait » de « ça n'a jamais joué ». Une ligne suffit.
+                    _log.info("lu sur %s : %s (%.1f s)", self.peripherique,
+                              os.path.basename(chemin), time.time() - t0)
             except FileNotFoundError:
                 _log.error("aplay introuvable — installez alsa-utils")
                 break
