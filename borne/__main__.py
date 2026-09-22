@@ -90,9 +90,22 @@ def main() -> int:
     if args.verifier:
         return _verifier()
 
-    _log.info("borne « %s » — organisation %s — mode %s vers %s",
-              reglages.BORNE_NOM, reglages.ORGANIZATION_ID or "(non renseignée)",
-              reglages.MODE, reglages.base_url)
+    from .journal import banniere
+    print(banniere([
+        ("borne",     reglages.BORNE_NOM),
+        ("structure", reglages.ORGANIZATION_ID or "— NON RENSEIGNÉE"),
+        ("serveur",   f"{reglages.MODE}  →  {reglages.base_url}"),
+        ("micro",     reglages.AUDIO_ENTREE),
+        ("son",       reglages.AUDIO_SORTIE),
+        ("boutons",   "simulés (1 · 2 · 0)" if reglages.GPIO_SIMULE else
+                      f"GPIO {reglages.GPIO_BOUTON_WOLOF}·"
+                      f"{reglages.GPIO_BOUTON_FRANCAIS}·{reglages.GPIO_BOUTON_MARCHE}"),
+        ("présence",  "désactivée" if not reglages.CAPTEUR_ACTIF else
+                      "simulée (GPIO_SIMULE)" if reglages.GPIO_SIMULE else
+                      f"GPIO trig={reglages.GPIO_CAPTEUR_TRIG}·"
+                      f"echo={reglages.GPIO_CAPTEUR_ECHO} · seuil {reglages.SEUIL_DISTANCE_CM} cm"),
+        ("écran",     f"http://{reglages.HOTE}:{reglages.PORT}/"),
+    ]), flush=True)
 
     presents, message = audio.outils_presents()
     if not presents:

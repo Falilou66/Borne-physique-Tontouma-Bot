@@ -19,7 +19,9 @@
 | Haut-parleur amplifié | USB ou jack sur la carte son | le niveau doit porter dans une salle d'attente |
 | **3 boutons-poussoirs** | momentanés, 12 mm, à visser | montés sur le pupitre, accessibles debout |
 | 3 LED + résistances 330 Ω | facultatif mais recommandé | l'usager doit voir quel bouton est actif |
-| Câbles Dupont femelle-femelle | une dizaine | |
+| **Capteur ultrason HC-SR04** | le modèle 5 V classique, pas les variantes 3,3 V (RCWL-1601 etc., pas testées ici) | allume la borne seule quand un usager s'approche — voir §6 |
+| Résistances **1 kΩ et 2 kΩ** | une de chaque, pour le pont diviseur du capteur | **obligatoire** : sans lui, ECHO grille le GPIO — voir §6 |
+| Câbles Dupont femelle-femelle | une quinzaine | |
 | Boîtier avec ventilateur | le Pi 5 chauffe | une borne tourne toute la journée |
 
 > **Rien à acheter côté calcul.** Pas d'accélérateur, pas de Coral, pas de clé
@@ -114,3 +116,95 @@ le Pi.
 Le wolof est transcrit par un modèle spécialisé moins tolérant au bruit que
 Whisper : une mauvaise captation se paie directement en mauvaises réponses.
 Testez avec `outils/tester_materiel.py --micro` **avant** de monter la borne.
+
+> ### Le réglage du gain est dans un document à part
+>
+> Il le mérite : c'est le réglage le plus important de la borne, et il va
+> contre l'intuition — **un micro trop discret ne coûte presque rien, un micro
+> saturé ruine la transcription** (WER 0,043 contre 0,630, mesurés).
+>
+> Voir **[`arecord.md`](arecord.md)** : choix du périphérique, mesures,
+> manœuvre `alsamixer`, surveillance en service et dépannage.
+
+---
+
+## 6. Capteur de présence — allumage automatique
+
+Un capteur ultrason HC-SR04 permet à la borne de s'allumer d'elle-même quand
+un usager s'approche, sans qu'il cherche le bouton MARCHE. Elle joue alors un
+message de bienvenue (wolof puis français) et attend un appui sur WO ou FR —
+exactement comme après un allumage manuel.
+
+### Le point qui peut détruire le GPIO
+
+Le HC-SR04 fonctionne en **5 V**. `TRIG` reçoit une impulsion du Pi et
+accepte 3,3 V sans problème (c'est un *seuil* logique, pas une alimentation).
+**`ECHO`, en revanche, RENVOIE 5 V vers le Pi** — et une entrée GPIO ne
+tolère que 3,3 V. Sans protection, la première mesure grille l'entrée,
+définitivement.
+
+**Un pont diviseur de tension est donc obligatoire sur ECHO**, avec deux
+résistances :
+
+```
+  Capteur ECHO ── R1 (1 kΩ) ──┬── GPIO 6 (broche 31)
+                               │
+                          R2 (2 kΩ)
+                               │
+                              GND
+```
+
+Ce pont ramène les 5 V du capteur à 5 × 2/(1+2) ≈ **3,3 V** côté GPIO — la
+même logique que pour les boutons en §3 : **jamais de 5 V direct sur une
+broche du Pi.**
+
+### Câblage complet
+
+```
+  HC-SR04  VCC   ── 5V      (broche 2 ou 4)
+  HC-SR04  GND   ── GND     (broche 6 ou 9)
+  HC-SR04  TRIG  ── GPIO 5  (broche 29)   ← direct, pas de pont nécessaire
+  HC-SR04  ECHO  ── pont diviseur ── GPIO 6  (broche 31)
+```
+
+Les numéros de broche se changent dans `.env` — `GPIO_CAPTEUR_TRIG`,
+`GPIO_CAPTEUR_ECHO` — sans toucher au code.
+
+### Réglages
+
+```properties
+# .env
+CAPTEUR_ACTIF=true       # false pour désactiver sans débrancher le capteur
+GPIO_CAPTEUR_TRIG=5
+GPIO_CAPTEUR_ECHO=6
+SEUIL_DISTANCE_CM=60     # distance en dessous de laquelle on considère
+                         # qu'un usager s'approche
+
+AUDIO_BIENVENUE_WOLOF=audio/bienvenue_wolof.wav
+AUDIO_BIENVENUE_FRANCAIS=audio/bienvenue_francais.wav
+```
+
+Déposez les deux fichiers audio de bienvenue dans le dossier `audio/` à la
+racine du projet, sous ces noms exacts (ou changez le chemin dans `.env`).
+Un fichier absent est simplement ignoré, avec un avertissement au journal —
+ça n'empêche jamais la borne de démarrer.
+
+### Placement et réglage du seuil
+
+- Placez le capteur à hauteur de poitrine, face à la zone d'attente devant la
+  borne — pas au ras du sol, où il détecterait des passages sans intention.
+- `SEUIL_DISTANCE_CM` trop grand : la borne s'allume pour quelqu'un qui ne
+  fait que passer devant. Trop petit : elle ne se déclenche que collé au
+  pupitre, ce qui n'apporte rien par rapport au bouton MARCHE. 60 cm est un
+  point de départ — ajustez sur place.
+- Testez avec `outils/tester_materiel.py` avant de monter la borne, comme les
+  autres composants.
+
+### Si ça ne marche pas
+
+| Symptôme | Cause probable |
+|---|---|
+| La borne ne s'allume jamais seule | `CAPTEUR_ACTIF=false`, câblage TRIG/ECHO inversé, ou pont diviseur mal monté |
+| Le journal dit « capteur de présence indisponible » | broche déjà prise ailleurs, ou `gpiozero` absent |
+| Allumages intempestifs | `SEUIL_DISTANCE_CM` trop grand, ou capteur orienté vers une zone de passage |
+| Pas de message de bienvenue, mais la borne s'allume | fichiers audio absents de `audio/` — vérifier le journal (avertissement, pas une erreur bloquante) |

@@ -125,13 +125,29 @@ class Serveur:
             yield "fin", {}
 
     def _demander_backend(self, chemin_wav: str, langue: str) -> Iterator[tuple[str, dict]]:
-        """Voie backend — à valider contre leur service réel.
+        """Voie backend — contrat vérifié sur leur OpenAPI le 21/09/2026.
 
-        Le contrat du backend pour la VOIX n'est pas encore figé : leur
-        documentation décrit le chemin texte (`POST .../messages` répondant en
-        SSE `message` / `audio-chunk` / `done`). Les noms d'événements suivis
-        ici viennent de cette documentation ; le premier essai réel les
-        confirmera ou les corrigera.
+        `lang` et `tts` sont des paramètres de REQUÊTE, pas des champs de
+        formulaire. Leur `/v3/api-docs` est formel :
+
+            POST /api/v1/public/conversations/{id}/messages/audio
+              lang  in=query
+              tts   in=query
+              body  file
+
+        Cette méthode envoyait `data={"language": langue}` — faux deux fois,
+        sur le nom et sur l'emplacement. Le motif venait de `_demander_ia`,
+        où il est juste : notre `/ask/audio` accepte bien un champ de
+        formulaire. Recopié ici, il rendait la langue invisible au backend,
+        qui retombait sur le français.
+
+        Ça ne se voyait pas comme une panne. La borne affichait « Waxal ci
+        wolof… », l'usager parlait wolof, et Whisper-français transcrivait ce
+        wolof en bouillie — « Je veux que tu me laisses », « pour », « et ».
+        On accusait le micro. Mesuré sur la borne le 21/09 à 11:48.
+
+        Les noms d'événements SSE suivis plus bas viennent, eux, de leur
+        documentation écrite et restent à confirmer contre le service réel.
         """
         if not self.session_id:
             self.nouvelle_session()
@@ -143,8 +159,10 @@ class Serveur:
         try:
             with open(chemin_wav, "rb") as f:
                 r = self._http.post(
-                    url, files={"file": ("question.wav", f, "audio/wav")},
-                    data={"language": langue}, stream=True,
+                    url,
+                    params={"lang": langue, "tts": True},
+                    files={"file": ("question.wav", f, "audio/wav")},
+                    stream=True,
                     timeout=(reglages.TIMEOUT_CONNEXION, reglages.TIMEOUT_INACTIVITE))
                 if r.status_code != 200:
                     yield "erreur", {"message": f"backend : HTTP {r.status_code}"}

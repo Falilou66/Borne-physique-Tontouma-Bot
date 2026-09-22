@@ -15,8 +15,30 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
-# Économiseur d'écran et mise en veille : une borne doit rester allumée.
-command -v xset >/dev/null && { xset s off; xset -dpms; xset s noblank; } || true
+# Veille de l'écran : une borne doit rester allumée — et depuis que le son
+# peut sortir par l'HDMI, un écran endormi la rend aussi MUETTE.
+#
+# Le réglage durable est posé par l'installeur, via `raspi-config`. Ici on ne
+# fait que ce qui a du sens à chaque démarrage.
+#
+# `xset` ne vaut que pour une session X11 : sous Wayland (labwc sur Pi OS
+# récent) il n'agit que sur les clients Xwayland, pas sur le compositeur.
+# L'appeler inconditionnellement donnait l'illusion que la veille était
+# traitée alors qu'il ne se passait rien.
+if [ "${XDG_SESSION_TYPE:-}" = "x11" ]; then
+  xset s off; xset -dpms; xset s noblank
+fi
+
+# Sous labwc, c'est `swayidle` qui éteint l'écran. S'il tourne, le réglage n'a
+# pas été posé — on le dit, plutôt que de laisser l'écran s'éteindre en
+# service sans que personne ne sache pourquoi.
+if pgrep -x swayidle >/dev/null 2>&1; then
+  echo "kiosque : swayidle tourne — l'écran finira par s'éteindre, et le son" >&2
+  echo "          avec lui si la sortie est l'HDMI. Corriger avec :" >&2
+  echo "          sudo raspi-config nonint do_blanking 1  puis redémarrer." >&2
+fi
+
+# Rallumer la sortie au cas où elle serait déjà éteinte au lancement.
 command -v wlr-randr >/dev/null && wlr-randr --output HDMI-A-1 --on || true
 
 exec chromium-browser \

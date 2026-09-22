@@ -84,6 +84,23 @@ class Reglages:
     # sur un poste de bureau) : touches 1, 2, 0.
     GPIO_SIMULE          = _bool("GPIO_SIMULE", False)
 
+    # ── Capteur de présence (détection d'approche) ─────────────────────────
+    # Permet à la borne de s'allumer seule quand un usager s'approche, sans
+    # qu'il cherche le bouton MARCHE. Câblage et pont diviseur : MATERIEL.md §6.
+    CAPTEUR_ACTIF        = _bool("CAPTEUR_ACTIF", True)
+    GPIO_CAPTEUR_TRIG    = int(os.getenv("GPIO_CAPTEUR_TRIG", "5"))
+    GPIO_CAPTEUR_ECHO    = int(os.getenv("GPIO_CAPTEUR_ECHO", "6"))
+    # En dessous de cette distance, on considère qu'un usager s'approche.
+    SEUIL_DISTANCE_CM    = int(os.getenv("SEUIL_DISTANCE_CM", "60"))
+
+    # Message d'accueil joué à l'allumage, wolof puis français. Chemin absent
+    # ou fichier manquant : ignoré silencieusement (avertissement au journal),
+    # la borne ne bloque jamais l'allumage pour un MP3 manquant.
+    AUDIO_BIENVENUE_WOLOF    = os.getenv("AUDIO_BIENVENUE_WOLOF",
+                                          str(RACINE / "audio" / "bienvenue_wolof.wav"))
+    AUDIO_BIENVENUE_FRANCAIS = os.getenv("AUDIO_BIENVENUE_FRANCAIS",
+                                          str(RACINE / "audio" / "bienvenue_francais.wav"))
+
     # ── Audio ─────────────────────────────────────────────────────────────
     # Noms ALSA. « default » suit le réglage système ; `aplay -l` et
     # `arecord -l` donnent les noms réels des cartes USB.

@@ -87,7 +87,27 @@ def tester_micro() -> bool:
         return False
 
     taille = os.path.getsize(chemin)
+    n = audio.niveau(chemin)
     print(f"  {V} {taille / 1024:.0f} Ko enregistrés")
+
+    # C'est LE réglage matériel qui compte. Mesuré sur le modèle wolof : un
+    # signal faible coûte 0,043 de WER — négligeable — tandis qu'un signal
+    # écrêté coûte 0,630. On règle donc le gain bas plutôt que fort.
+    if n.get("lisible"):
+        print(f"      crête {n['crete_db']} dB · écrêtage {n['ecretage'] * 100:.2f} %")
+        if n["sature"]:
+            print(f"  {X} SIGNAL ÉCRÊTÉ — c'est le défaut qui ruine la transcription")
+            print(f"      Baissez le gain : `alsamixer`, F4 (capture), flèche bas.")
+            print(f"      Un micro trop discret ne coûte presque rien ; trop fort,")
+            print(f"      la transcription s'effondre (WER 0,63 contre 0,04 mesurés).")
+            os.unlink(chemin)
+            return False
+        if n["crete_db"] < -45:
+            print(f"      {X} presque inaudible — rapprochez le micro ou montez un peu")
+            print(f"      le gain, mais restez loin de l'écrêtage.")
+            os.unlink(chemin)
+            return False
+
     print("  Réécoute…")
     lecteur = audio.Lecteur()
     lecteur.enfiler(chemin)

@@ -63,6 +63,32 @@ fi
 mkdir -p "$RACINE/journal"
 chown -R "$UTILISATEUR:$UTILISATEUR" "$RACINE"
 
+# ── Veille de l'écran ───────────────────────────────────────────────────────
+# Une borne doit rester allumée, et ce n'est plus seulement une question
+# d'image : quand le son sort par l'HDMI, un écran en veille rend la borne
+# MUETTE. Le symptôme est pénible — tout fonctionne, les journaux sont
+# propres, mais personne n'entend rien.
+#
+# `xset` ne convient pas ici. Pi OS récent tourne sous Wayland (labwc), où il
+# n'agit que sur les clients Xwayland, pas sur le compositeur — il rend 0 et
+# ne fait rien. La veille y est portée par `swayidle`, lancé depuis
+# l'autostart de labwc.
+#
+# `raspi-config` connaît les trois cas (wayfire, labwc, X11) et pose le
+# réglage au bon endroit. On passe par lui plutôt que d'éditer nous-mêmes un
+# fichier de configuration dont l'emplacement change d'une version à l'autre.
+if command -v raspi-config >/dev/null; then
+  if [ "$(raspi-config nonint get_blanking)" = "0" ]; then
+    info "Désactivation de la veille de l'écran"
+    raspi-config nonint do_blanking 1
+    avert "Un redémarrage est nécessaire pour que la veille soit vraiment coupée."
+  else
+    info "Veille de l'écran déjà désactivée"
+  fi
+else
+  avert "raspi-config absent : vérifiez vous-même que l'écran ne se met pas en veille."
+fi
+
 # ── Services ────────────────────────────────────────────────────────────────
 info "Services systemd"
 sed "s#/opt/tontuma-borne#$RACINE#g; s#User=tontuma#User=$UTILISATEUR#; s#Group=tontuma#Group=$UTILISATEUR#" \

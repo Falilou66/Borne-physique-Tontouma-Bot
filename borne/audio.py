@@ -32,6 +32,59 @@ TAUX = 16000
 CANAUX = 1
 FORMAT = "S16_LE"
 
+# Au-delà de cette proportion d'échantillons en butée, l'enregistrement est
+# écrêté et la transcription se dégrade fortement.
+#
+# Mesuré sur le modèle wolof, en comparant à une captation propre :
+#   signal faible (-26 dB) + bruit de salle  → WER 0,043   (négligeable)
+#   gain simple  +20 dB                      → WER 0,043   (n'apporte rien)
+#   normalisation dynamique                  → WER 0,098   (AGGRAVE : elle
+#                                                comprime et déforme)
+#   saturation   +18 dB                      → WER 0,630   (désastreux)
+#
+# La leçon est contre-intuitive et dicte tout le réglage du matériel : un micro
+# trop DISCRET ne coûte presque rien, un micro trop FORT ruine la
+# transcription. On règle donc le gain bas, et on surveille l'écrêtage — au
+# lieu d'ajouter un contrôle automatique de gain, qui ne ferait que pousser
+# vers le seul défaut vraiment grave.
+SEUIL_ECRETAGE = 0.005          # 0,5 % des échantillons
+PLEINE_ECHELLE = 32767
+
+
+def niveau(chemin: str) -> dict:
+    """Crête et taux d'écrêtage d'un WAV 16 bits.
+
+    Sans numpy : `array` de la bibliothèque standard suffit, et `audioop` — qui
+    aurait fait ça en une ligne — a été retiré de Python 3.13.
+    """
+    import array
+    import wave
+    try:
+        with wave.open(chemin, "rb") as w:
+            if w.getsampwidth() != 2:
+                return {"lisible": False}
+            trames = w.readframes(w.getnframes())
+            duree = w.getnframes() / float(w.getframerate() or TAUX)
+    except (OSError, wave.Error):
+        return {"lisible": False}
+
+    ech = array.array("h")
+    ech.frombytes(trames[: len(trames) - (len(trames) % 2)])
+    if not ech:
+        return {"lisible": False}
+
+    crete = max(abs(min(ech)), abs(max(ech)))
+    en_butee = sum(1 for v in ech if abs(v) >= PLEINE_ECHELLE - 1)
+    taux = en_butee / len(ech)
+    import math
+    return {
+        "lisible":  True,
+        "duree_s":  round(duree, 2),
+        "crete_db": round(20 * math.log10(crete / PLEINE_ECHELLE), 1) if crete else -99.0,
+        "ecretage": round(taux, 5),
+        "sature":   taux > SEUIL_ECRETAGE,
+    }
+
 
 def outils_presents() -> tuple[bool, str]:
     """`arecord` et `aplay` sont-ils installés ?"""
@@ -117,7 +170,20 @@ class Enregistreur:
             self._supprimer(chemin)
             return None
 
-        _log.info("enregistrement terminé : %.1f s, %.0f Ko", duree, taille / 1024)
+        n = niveau(chemin)
+        if n.get("sature"):
+            # L'écrêtage est le seul défaut de captation qui ruine vraiment la
+            # transcription : il doit se voir dans le journal, pas se deviner
+            # en écoutant des réponses absurdes pendant une semaine.
+            _log.warning("enregistrement ÉCRÊTÉ (%.1f %% des échantillons en butée, "
+                         "crête %.1f dB) — baissez le gain du micro : "
+                         "`alsamixer` puis F4",
+                         n["ecretage"] * 100, n["crete_db"])
+        elif n.get("lisible"):
+            _log.info("enregistrement terminé : %.1f s, %.0f Ko, crête %.1f dB",
+                      duree, taille / 1024, n["crete_db"])
+        else:
+            _log.info("enregistrement terminé : %.1f s, %.0f Ko", duree, taille / 1024)
         return chemin
 
     def annuler(self) -> None:
@@ -159,10 +225,16 @@ class Lecteur:
         self._fini.set()
 
     def enfiler(self, chemin: str) -> None:
+        # `_stop` est remis à zéro AVANT le test de vivacité du fil, et non
+        # dedans. Sinon : `couper()` lève `_stop`, le fil met jusqu'à 0,3 s à
+        # s'en apercevoir (il dort sur `queue.get`), et un morceau enfilé dans
+        # cet intervalle trouve le fil encore vivant. On ne relance donc rien,
+        # `_stop` reste levé, le fil sort — et le morceau dort dans la file
+        # sans que personne ne le joue. Silence complet, aucune trace.
+        self._stop.clear()
         self._fini.clear()
         self._file.put(chemin)
         if self._fil is None or not self._fil.is_alive():
-            self._stop.clear()
             self._fil = threading.Thread(target=self._boucle, daemon=True)
             self._fil.start()
 
@@ -194,6 +266,16 @@ class Lecteur:
                 proc.kill()
         self._fini.set()
 
+    # Sur la sortie HDMI, la carte peut être retenue une fraction de seconde
+    # par WirePlumber (Pi OS tourne sous PipeWire) ou par le navigateur
+    # kiosque qui sonde les périphériques audio — surtout juste après le
+    # démarrage du service. `aplay` échoue alors avec `Device or resource
+    # busy` sur un appel qui, repris aussitôt, réussit sans rien changer
+    # d'autre. Observé en usage réel le 22/09 : les deux messages de
+    # bienvenue avaient échoué ainsi à l'allumage.
+    _ESSAIS_SI_OCCUPE = 3
+    _ATTENTE_REESSAI_S = 0.3
+
     def _boucle(self) -> None:
         while not self._stop.is_set():
             try:
@@ -205,19 +287,53 @@ class Lecteur:
             if not os.path.exists(chemin):
                 _log.warning("morceau introuvable : %s", chemin)
                 continue
+            if not self._jouer(chemin):
+                break
+        self._fini.set()
+
+    def _jouer(self, chemin: str) -> bool:
+        """Joue un fichier. Rend False seulement si `aplay` est introuvable —
+        les autres échecs sont journalisés mais ne doivent pas arrêter la file."""
+        for essai in range(1, self._ESSAIS_SI_OCCUPE + 1):
+            if self._stop.is_set():
+                return True
             try:
+                t0 = time.time()
                 self._proc = subprocess.Popen(
                     ["aplay", "-D", self.peripherique, "-q", chemin],
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                self._proc.wait()
+                # `communicate` plutôt que `wait` : la sortie d'erreur est un
+                # tuyau, et un `wait` qui ne le lit pas se bloque dès qu'aplay
+                # le remplit. Le contenu sert aussi à dire POURQUOI ça n'a pas
+                # joué, au lieu de laisser un silence sans explication.
+                _, err = self._proc.communicate()
+                code = self._proc.returncode
             except FileNotFoundError:
                 _log.error("aplay introuvable — installez alsa-utils")
-                break
+                return False
             except Exception as e:  # noqa: BLE001
                 _log.warning("lecture en échec : %s", e)
+                return True
             finally:
                 self._proc = None
-        self._fini.set()
+
+            if code == 0:
+                # Une lecture réussie ne laissait AUCUNE trace, et l'on ne
+                # pouvait donc pas distinguer « ça a joué mais personne
+                # n'écoutait » de « ça n'a jamais joué ». Une ligne suffit.
+                _log.info("lu sur %s : %s (%.1f s)", self.peripherique,
+                          os.path.basename(chemin), time.time() - t0)
+                return True
+
+            detail = (err or b"").decode(errors="replace").strip()
+            if "busy" in detail.lower() and essai < self._ESSAIS_SI_OCCUPE:
+                _log.warning("carte %s occupée — nouvel essai (%d/%d)",
+                             self.peripherique, essai, self._ESSAIS_SI_OCCUPE)
+                time.sleep(self._ATTENTE_REESSAI_S)
+                continue
+            _log.warning("aplay a rendu %d sur %s — %s", code, self.peripherique,
+                         detail.splitlines()[-1][:120] if detail else "sans message")
+            return True
 
 
 def bip(frequence: int = 880, duree_ms: int = 90) -> None:
