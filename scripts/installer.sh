@@ -125,6 +125,7 @@ sed -e "s#/opt/tontuma-borne#$RACINE#g" \
     "$RACINE/scripts/tontuma-kiosque.service" > /etc/systemd/system/tontuma-kiosque.service
 systemctl daemon-reload
 systemctl enable tontuma-borne.service >/dev/null
+systemctl enable tontuma-kiosque.service >/dev/null
 
 cat <<FIN
 
@@ -139,15 +140,15 @@ cat <<FIN
         sudo -u $UTILISATEUR $RACINE/venv/bin/python $RACINE/outils/tester_materiel.py
 
   3. Démarrez :
-        sudo systemctl start tontuma-borne
-        sudo systemctl start tontuma-kiosque     (une fois la session graphique vérifiée)
+         sudo systemctl start tontuma-borne
+         sudo systemctl start tontuma-kiosque
 
   4. Suivez le journal :
         journalctl -u tontuma-borne -f
 
-  L'affichage (tontuma-kiosque) n'est PAS activé au démarrage. Le service a
-  été prérempli depuis la session graphique détectée ; si l'écran reste noir,
-  vérifiez User et Environment=WAYLAND_DISPLAY/XDG_RUNTIME_DIR dans
+  L'affichage (tontuma-kiosque) est activé au démarrage, avec la session
+  graphique détectée. Si l'écran reste noir, vérifiez User et
+  Environment=WAYLAND_DISPLAY/XDG_RUNTIME_DIR dans
   /etc/systemd/system/tontuma-kiosque.service (README.md §5).
 
 FIN

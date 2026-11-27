@@ -119,12 +119,13 @@ réglages qui comptent :
 
 ## 5. L'affichage
 
-`tontuma-kiosque.service` n'est **pas** activé au démarrage par l'installateur,
-et c'est volontaire : sur Raspberry Pi OS Bookworm la session graphique est
-Wayland, et le service doit correspondre à la session réelle. L'installateur le
-préremplit depuis la session qui lance `sudo` : utilisateur graphique, socket
-`wayland-N` présent, et `/run/user/<uid>`. Le navigateur tourne sous cet
-utilisateur — le compte de service `tontuma` n'a pas accès au socket Wayland.
+`tontuma-kiosque.service` est **activé au démarrage** par l'installateur :
+l'interface s'affiche dès que le Pi a terminé de démarrer. Sur Raspberry Pi OS
+Bookworm la session graphique est Wayland, et le service doit correspondre à la
+session réelle. L'installateur le préremplit depuis la session qui lance `sudo` :
+utilisateur graphique, socket `wayland-N` présent, et `/run/user/<uid>`. Le
+navigateur tourne sous cet utilisateur — le compte de service `tontuma` n'a pas
+accès au socket Wayland.
 
 Si l'écran reste noir, comparez depuis un terminal du bureau du Pi :
 
@@ -139,7 +140,6 @@ dans `/etc/systemd/system/tontuma-kiosque.service`, puis :
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl restart tontuma-kiosque
-sudo systemctl enable tontuma-kiosque     # seulement une fois l'écran bon
 ```
 
 Pendant la mise au point, l'écran se regarde depuis un navigateur sur le Pi :

@@ -15,6 +15,15 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
+# Au boot, le service peut démarrer avant la session graphique : sans socket
+# Wayland, Chromium s'ouvrait en X11 ou n'apparaissait pas du tout.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  for _ in $(seq 1 60); do
+    [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
+    sleep 1
+  done
+fi
+
 # Veille de l'écran : une borne doit rester allumée — et depuis que le son
 # peut sortir par l'HDMI, un écran endormi la rend aussi MUETTE.
 #
@@ -67,7 +76,18 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
   OPTIONS+=(--ozone-platform=wayland)
 fi
 
+# Profil dédié, remis à zéro à CHAQUE lancement : un profil conservé d'une
+# session précédente rouvrait la fenêtre en ~960 px au lieu du plein écran,
+# même avec `--kiosk` (mesuré sur la borne).
+PROFIL="${XDG_RUNTIME_DIR:-/tmp}/tontuma-kiosk"
+rm -rf "$PROFIL"
+mkdir -p "$PROFIL"
+
 exec "$CHROMIUM" "${OPTIONS[@]}" \
+  --user-data-dir="$PROFIL" \
+  --no-first-run \
+  --no-default-browser-check \
+  --start-fullscreen \
   --kiosk "$URL" \
   --noerrdialogs \
   --disable-infobars \
