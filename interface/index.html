@@ -11,10 +11,10 @@
    un écran de bureau. Aucune police distante : le Pi peut être hors ligne.
    ────────────────────────────────────────────────────────────────────────── */
 :root{
-  --fond:#0B1120; --fond-2:#131C2E; --trait:#25324a;
-  --texte:#EAF0F8; --doux:#9CB0CC;
-  --wolof:#21C98D; --francais:#4A8CFF; --marche:#8FA0BD;
-  --alerte:#F2A33C; --erreur:#F2685C;
+  --fond:#064E3B; --fond-2:#166534; --trait:#4ADE80;
+  --texte:#FFFFFF; --doux:#DCFCE7;
+  --wolof:#22C55E; --francais:#86EFAC; --marche:#BBF7D0;
+  --alerte:#FFFFFF; --erreur:#064E3B;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
@@ -34,15 +34,15 @@ header{
 }
 .logo{
   width:2.6em;height:2.6em;border-radius:.6em;flex:none;
-  background:linear-gradient(135deg,var(--wolof),var(--francais));
-  display:grid;place-items:center;font-weight:800;font-size:1.1em;color:#06101f;
+  background:linear-gradient(135deg,var(--wolof),var(--marche));
+  display:grid;place-items:center;font-weight:800;font-size:1.1em;color:var(--fond);
 }
 header h1{font-size:1.3em;font-weight:650;letter-spacing:-.01em}
 header .sous{color:var(--doux);font-size:.85em}
 header .droite{margin-left:auto;display:flex;align-items:center;gap:1.4rem;color:var(--doux);font-size:.85em}
 .pastille{display:inline-block;width:.7em;height:.7em;border-radius:50%;background:var(--doux);margin-right:.5em}
 .pastille.ok{background:var(--wolof)}
-.pastille.ko{background:var(--erreur)}
+.pastille.ko{background:var(--fond);border:2px solid var(--texte)}
 
 /* ── Scène ───────────────────────────────────────────────────────────── */
 main{flex:1;display:grid;place-items:center;padding:2vh 5vw;min-height:0}
@@ -60,10 +60,17 @@ main{flex:1;display:grid;place-items:center;padding:2vh 5vw;min-height:0}
   display:flex;flex-direction:column;align-items:center;gap:.9rem;
   padding:2.2vh 2.4vw;border-radius:1rem;background:var(--fond-2);
   border:2px solid var(--trait);min-width:clamp(150px,16vw,230px);
+  transition:border-color .15s,box-shadow .15s,transform .15s;
+}
+body[data-bouton-actif="wolof"] .bouton.wo{
+  border-color:var(--wolof);box-shadow:0 0 0 4px rgba(34,197,94,.28);transform:scale(1.04);
+}
+body[data-bouton-actif="francais"] .bouton.fr{
+  border-color:var(--francais);box-shadow:0 0 0 4px rgba(134,239,172,.3);transform:scale(1.04);
 }
 .bouton .pastille-gr{
   width:clamp(52px,7vh,76px);height:clamp(52px,7vh,76px);border-radius:50%;
-  display:grid;place-items:center;font-weight:800;color:#06101f;
+  display:grid;place-items:center;font-weight:800;color:var(--fond);
   font-size:clamp(1.1rem,2.4vh,1.6rem);
 }
 .bouton.wo .pastille-gr{background:var(--wolof)}
@@ -78,7 +85,7 @@ main{flex:1;display:grid;place-items:center;padding:2vh 5vw;min-height:0}
   width:1.1vw;max-width:18px;min-width:7px;border-radius:99px;background:var(--wolof);
   animation:vibrer 1s ease-in-out infinite;
 }
-body[data-langue="francais"] .onde span{background:var(--francais)}
+body[data-langue="francais"] .onde span{background:var(--wolof)}
 @keyframes vibrer{0%,100%{height:12%}50%{height:100%}}
 @media (prefers-reduced-motion:reduce){.onde span{animation:none;height:55%}}
 
@@ -94,7 +101,8 @@ body[data-langue="francais"] .onde span{background:var(--francais)}
 .qr{display:flex;flex-direction:column;align-items:center;gap:.8rem}
 .qr img{
   width:clamp(140px,20vh,240px);height:auto;border-radius:.6rem;
-  background:#fff;padding:.8rem;image-rendering:pixelated;
+  background:var(--texte);padding:.8rem;image-rendering:pixelated;
+  mix-blend-mode:screen;
 }
 .qr span{color:var(--doux);font-size:clamp(.8rem,1.5vh,1rem);text-align:center;max-width:22ch}
 
@@ -103,8 +111,8 @@ body[data-langue="francais"] .onde span{background:var(--francais)}
   margin-top:3vh;padding:1.4vh 2vw;border-radius:.8rem;display:inline-block;
   font-size:clamp(.95rem,2vh,1.3rem);
 }
-.avis.alerte{background:rgba(242,163,60,.14);color:var(--alerte)}
-.avis.erreur{background:rgba(242,104,92,.14);color:var(--erreur)}
+.avis.alerte{background:rgba(255,255,255,.14);color:var(--texte);border:1px solid var(--doux)}
+.avis.erreur{background:var(--texte);color:var(--erreur)}
 
 /* ── Pied ────────────────────────────────────────────────────────────── */
 footer{
@@ -205,6 +213,8 @@ footer{
 
   function rendre(e) {
     document.body.dataset.langue = e.langue || 'wolof';
+    document.body.dataset.boutonActif =
+      e.etat === 'ecoute' || e.erreur ? (e.langue || '') : '';
     VUES.forEach(v => $('v-' + v).classList.toggle('actif', e.etat === v));
 
     $('invite').textContent = e.invite || 'Parlez…';
