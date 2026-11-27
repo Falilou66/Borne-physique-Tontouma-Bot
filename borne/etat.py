@@ -70,6 +70,9 @@ class Borne:
         self.serveur = Serveur()
         self.enregistreur = audio.Enregistreur()
         self.lecteur = audio.Lecteur()
+        self._verrou_bouton_audio = threading.Lock()
+        self._bouton_ecoute: Optional[str] = None
+        self._minuteur_ecoute: Optional[threading.Timer] = None
         self.boutons = Boutons(sur_appui=self._appui, sur_relache=self._relache)
         self.capteur = CapteurPresence(sur_approche=self._approche)
 
@@ -144,22 +147,27 @@ class Borne:
             return
 
         if nom in (WOLOF, FRANCAIS):
-            if self.etat == ETEINTE:
-                self.allumer()
-                return
-            if self.etat in (TRAITEMENT,):
-                return                      # une question est déjà en route
-            if self.lecteur.parle:
-                self._couper_parole()
-            elif self._echange_en_cours():
-                # Même fenêtre que ci-dessus : sans ça, la réponse précédente
-                # se mettrait à parler par-dessus la nouvelle question.
-                self._interrompre()
-            self._commencer_ecoute(nom)
+            with self._verrou_bouton_audio:
+                if self.etat == ETEINTE:
+                    self.allumer()
+                    return
+                if self.etat in (TRAITEMENT,):
+                    return                      # une question est déjà en route
+                if self.etat == ECOUTE:
+                    return                      # un seul bouton possède la capture
+                if self.lecteur.parle:
+                    self._couper_parole()
+                elif self._echange_en_cours():
+                    # Même fenêtre que ci-dessus : sans ça, la réponse précédente
+                    # se mettrait à parler par-dessus la nouvelle question.
+                    self._interrompre()
+                self._commencer_ecoute(nom)
 
     def _relache(self, nom: str, duree: float) -> None:
-        if nom in (WOLOF, FRANCAIS) and self.etat == ECOUTE:
-            self._terminer_ecoute(duree)
+        if nom in (WOLOF, FRANCAIS):
+            with self._verrou_bouton_audio:
+                if nom == self._bouton_ecoute and self.etat == ECOUTE:
+                    self._terminer_ecoute(nom, duree)
 
     # ── Écoute ────────────────────────────────────────────────────────────
 
@@ -170,32 +178,50 @@ class Borne:
         self.reponse_texte = ""
         self.qr_code = ""
         if not self.enregistreur.demarrer():
-            self.erreur = "Le microphone n'est pas disponible."
+            self._bouton_ecoute = None
+            self.erreur = "Microphone indisponible. Vérifiez le micro et AUDIO_ENTREE."
             self._aller(REPOS)
             return
+        self._bouton_ecoute = nom
         audio.bip(880, 80)
         self.boutons.voyant(nom, True)
         self._aller(ECOUTE, LANGUES[nom]["invite"])
+        self._minuteur_ecoute = threading.Timer(
+            reglages.DUREE_MAX_S, self._limite_ecoute, args=(nom,))
+        self._minuteur_ecoute.daemon = True
+        self._minuteur_ecoute.start()
 
-    def _terminer_ecoute(self, duree: float) -> None:
-        self.boutons.voyant(self.langue, False)
+    def _terminer_ecoute(self, nom: str, duree: float) -> None:
+        self._bouton_ecoute = None
+        if self._minuteur_ecoute:
+            self._minuteur_ecoute.cancel()
+            self._minuteur_ecoute = None
+        self.boutons.voyant(nom, False)
         chemin = self.enregistreur.arreter()
 
         if duree < APPUI_MINIMAL_S or chemin is None:
             audio.bip(330, 120)
-            self.erreur = "Maintenez le bouton pendant que vous parlez."
+            self.erreur = ("Microphone indisponible. Vérifiez le micro et AUDIO_ENTREE."
+                           if chemin is None else
+                           "Maintenez le bouton pendant que vous parlez.")
             self._aller(REPOS)
             return
 
         audio.bip(660, 70)
         self._aller(TRAITEMENT, "Question envoyée…")
-        self._fil = threading.Thread(target=self._traiter, args=(chemin,), daemon=True)
+        langue = LANGUES[nom]["code"]
+        self._fil = threading.Thread(target=self._traiter, args=(chemin, langue), daemon=True)
         self._fil.start()
+
+    def _limite_ecoute(self, nom: str) -> None:
+        with self._verrou_bouton_audio:
+            if self._bouton_ecoute == nom and self.etat == ECOUTE:
+                _log.warning("durée maximale d'écoute atteinte (%d s)", reglages.DUREE_MAX_S)
+                self._terminer_ecoute(nom, reglages.DUREE_MAX_S)
 
     # ── Échange avec le serveur ───────────────────────────────────────────
 
-    def _traiter(self, chemin_wav: str) -> None:
-        langue = LANGUES[self.langue]["code"]
+    def _traiter(self, chemin_wav: str, langue: str) -> None:
         morceaux = 0
         self._generation += 1
         generation = self._generation

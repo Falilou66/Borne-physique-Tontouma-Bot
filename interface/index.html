@@ -149,6 +149,7 @@ footer{
       <div class="bouton po"><div class="pastille-gr">⏻</div>
         <div class="quoi">Terminer</div><div class="comment">Libère la borne</div></div>
     </div>
+    <div class="avis" id="avis-repos" hidden></div>
   </section>
 
   <!-- ÉCOUTE -->
@@ -177,7 +178,7 @@ footer{
         <span>Photographiez ce code pour retrouver la démarche</span>
       </div>
     </div>
-    <div class="avis" id="avis" hidden></div>
+    <div class="avis" id="avis-reponse" hidden></div>
   </section>
 </main>
 
@@ -219,10 +220,17 @@ footer{
     if (e.qr_code) { $('qr').src = 'data:image/png;base64,' + e.qr_code; qr.hidden = false; }
     else { qr.hidden = true; }
 
-    const avis = $('avis');
+    const avisRepos = $('avis-repos');
+    const avisReponse = $('avis-reponse');
+    avisRepos.hidden = true;
+    avisReponse.hidden = true;
+    const avis = e.etat === 'reponse' ? avisReponse : avisRepos;
     if (e.erreur) { avis.textContent = e.erreur; avis.className = 'avis erreur'; avis.hidden = false; }
-    else if (e.message && e.etat === 'reponse') { avis.textContent = e.message; avis.className = 'avis alerte'; avis.hidden = false; }
-    else { avis.hidden = true; }
+    else if (e.message && e.etat === 'reponse') {
+      avis.textContent = e.message;
+      avis.className = 'avis alerte';
+      avis.hidden = false;
+    }
 
     // Jauge des questions restantes : une borne publique se libère, et
     // l'usager doit le voir venir plutôt que d'être coupé sans prévenir.

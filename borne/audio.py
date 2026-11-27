@@ -135,6 +135,20 @@ class Enregistreur:
                     cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             except FileNotFoundError:
                 _log.error("arecord introuvable — installez alsa-utils")
+                self._supprimer(self._chemin)
+                self._proc = self._chemin = None
+                return False
+            try:
+                self._proc.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                erreur = (self._proc.stderr.read().decode(errors="replace").strip()
+                          if self._proc.stderr else "")
+                _log.error("arecord n'a pas pu démarrer%s",
+                           f" : {erreur.splitlines()[-1][:160]}" if erreur else "")
+                self._supprimer(self._chemin)
+                self._proc = self._chemin = None
                 return False
             self._debut = time.monotonic()
             _log.info("enregistrement démarré (%s)", self.peripherique)
