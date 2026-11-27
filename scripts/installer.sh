@@ -32,7 +32,7 @@ apt-get update -qq
 apt-get install -y -qq \
   python3 python3-venv python3-pip \
   alsa-utils \
-  chromium-browser \
+  chromium \
   curl \
   python3-lgpio
 
@@ -91,9 +91,37 @@ fi
 
 # ── Services ────────────────────────────────────────────────────────────────
 info "Services systemd"
+
+# Le navigateur doit s'exécuter sous l'utilisateur connecté au bureau : le
+# socket Wayland appartient à cet utilisateur, pas au compte de service.
+# L'installateur est lancé avec sudo depuis cette session, donc SUDO_USER le
+# désigne ; UTILISATEUR_GRAPHIQUE permet de forcer un autre choix.
+GRAPHIQUE="${UTILISATEUR_GRAPHIQUE:-${SUDO_USER:-}}"
+if [ -z "$GRAPHIQUE" ] || ! id "$GRAPHIQUE" >/dev/null 2>&1; then
+  avert "Session graphique non détectée — vérifiez User et Environment= dans"
+  avert "$RACINE/scripts/tontuma-kiosque.service si l'écran reste noir."
+  GRAPHIQUE="$UTILISATEUR"
+fi
+UID_GRAPHIQUE="$(id -u "$GRAPHIQUE")"
+WAYLAND="${WAYLAND_DISPLAY:-}"
+if [ -z "$WAYLAND" ]; then
+  for socket in "/run/user/$UID_GRAPHIQUE"/wayland-[0-9]*; do
+    if [ -S "$socket" ]; then
+      WAYLAND="$(basename "$socket")"
+      break
+    fi
+  done
+fi
+WAYLAND="${WAYLAND:-wayland-0}"
+info "Kiosque : $GRAPHIQUE · $WAYLAND · /run/user/$UID_GRAPHIQUE"
+
 sed "s#/opt/tontuma-borne#$RACINE#g; s#User=tontuma#User=$UTILISATEUR#; s#Group=tontuma#Group=$UTILISATEUR#" \
     "$RACINE/scripts/tontuma-borne.service"   > /etc/systemd/system/tontuma-borne.service
-sed "s#/opt/tontuma-borne#$RACINE#g; s#User=tontuma#User=$UTILISATEUR#; s#Group=tontuma#Group=$UTILISATEUR#" \
+sed -e "s#/opt/tontuma-borne#$RACINE#g" \
+    -e "s#^User=.*#User=$GRAPHIQUE#" \
+    -e "s#^Group=.*#Group=$GRAPHIQUE#" \
+    -e "s#^Environment=WAYLAND_DISPLAY=.*#Environment=WAYLAND_DISPLAY=$WAYLAND#" \
+    -e "s#^Environment=XDG_RUNTIME_DIR=.*#Environment=XDG_RUNTIME_DIR=/run/user/$UID_GRAPHIQUE#" \
     "$RACINE/scripts/tontuma-kiosque.service" > /etc/systemd/system/tontuma-kiosque.service
 systemctl daemon-reload
 systemctl enable tontuma-borne.service >/dev/null
@@ -117,8 +145,9 @@ cat <<FIN
   4. Suivez le journal :
         journalctl -u tontuma-borne -f
 
-  L'affichage (tontuma-kiosque) n'est PAS activé au démarrage : la session
-  Wayland de Raspberry Pi OS varie selon l'image, et les deux variables
-  d'environnement du service doivent correspondre à la vôtre. Voir README.md §5.
+  L'affichage (tontuma-kiosque) n'est PAS activé au démarrage. Le service a
+  été prérempli depuis la session graphique détectée ; si l'écran reste noir,
+  vérifiez User et Environment=WAYLAND_DISPLAY/XDG_RUNTIME_DIR dans
+  /etc/systemd/system/tontuma-kiosque.service (README.md §5).
 
 FIN

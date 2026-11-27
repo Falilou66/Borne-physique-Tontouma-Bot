@@ -3,21 +3,25 @@
 Description=Écran de la borne TontumaBot
 After=tontuma-borne.service graphical.target
 Wants=tontuma-borne.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-User=tontuma
-Group=tontuma
+# Le kiosque tourne sous l'utilisateur de la session graphique : c'est lui qui
+# possède le socket Wayland (/run/user/<uid>/wayland-N). Le démon, lui, tourne
+# sous l'utilisateur de service et ne peut pas ouvrir ce socket.
+User=raspberry
+Group=raspberry
 SupplementaryGroups=video render
 # Sur Raspberry Pi OS Bookworm, la session graphique est Wayland. Ces deux
 # variables doivent correspondre à la session réelle : `echo $WAYLAND_DISPLAY`
-# dans un terminal du bureau donne la bonne valeur.
-Environment=WAYLAND_DISPLAY=wayland-1
+# et `echo $XDG_RUNTIME_DIR` dans un terminal du bureau. L'installeur les
+# renseigne automatiquement au déploiement.
+Environment=WAYLAND_DISPLAY=wayland-0
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 ExecStart=/opt/tontuma-borne/scripts/kiosque.sh
 Restart=always
 RestartSec=5
-StartLimitIntervalSec=0
 
 [Install]
 WantedBy=graphical.target

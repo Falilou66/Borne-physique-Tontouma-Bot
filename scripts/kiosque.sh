@@ -41,7 +41,33 @@ fi
 # Rallumer la sortie au cas où elle serait déjà éteinte au lancement.
 command -v wlr-randr >/dev/null && wlr-randr --output HDMI-A-1 --on || true
 
-exec chromium-browser \
+# Sur Bookworm, `chromium-browser` est devenu un paquet de transition : il peut
+# être installé sans fournir le binaire du même nom, seul `chromium` existe
+# alors. Un `exec chromium-browser` direct rendait le service en boucle sur
+# `status=127`, sans que l'écran n'affiche jamais la borne.
+CHROMIUM=""
+for candidat in chromium-browser chromium; do
+  if command -v "$candidat" >/dev/null 2>&1; then
+    CHROMIUM="$(command -v "$candidat")"
+    break
+  fi
+done
+if [ -z "$CHROMIUM" ]; then
+  echo "kiosque : Chromium introuvable — installez le paquet chromium" >&2
+  exit 1
+fi
+
+# Chromium démarre sur X11 par défaut. Sans XDG_SESSION_TYPE ni indication
+# Ozone dans l'environnement du service, il échouait avec « Missing X server
+# or $DISPLAY » alors que le socket Wayland était pourtant bien accessible.
+OPTIONS=()
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
+   && [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
+  export XDG_SESSION_TYPE=wayland
+  OPTIONS+=(--ozone-platform=wayland)
+fi
+
+exec "$CHROMIUM" "${OPTIONS[@]}" \
   --kiosk "$URL" \
   --noerrdialogs \
   --disable-infobars \
