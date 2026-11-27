@@ -70,6 +70,39 @@ AUDIO_ENTREE=plughw:1,0
 AUDIO_SORTIE=plughw:1,0
 ```
 
+### L'entrée et la sortie n'ont pas à être la même carte
+
+L'entrée passe forcément par la carte USB : le Pi 5 n'a pas de prise jack. La
+sortie, elle, a le choix — la même carte USB, ou l'HDMI de l'écran. Sur la borne
+du Tontouma, le micro est en carte 2 et le son sort par l'HDMI :
+
+```properties
+AUDIO_ENTREE=plughw:2,0   # micro, carte son USB
+AUDIO_SORTIE=plughw:0,0   # haut-parleurs de l'écran, HDMI-0
+```
+
+`aplay -l` liste les deux HDMI du Pi 5 (`vc4hdmi0`, `vc4hdmi1`) : celui qui
+répond est celui où l'écran est branché ; l'autre rend
+`audio open error: Unknown error 524`.
+
+Deux conséquences à peser avant de choisir l'HDMI :
+
+- **Le volume est à deux étages** — celui d'ALSA (`amixer -c 0 sset PCM 100%`)
+  et celui de l'écran, avec ses propres boutons. Un son faible vient le plus
+  souvent du second.
+- **Écran éteint ou en veille, plus de son.** Une carte USB reste indépendante.
+  Sur une borne laissée en service sur l'HDMI, désactivez la veille du
+  moniteur.
+
+Le bip de retour d'appui suit `AUDIO_SORTIE` comme les réponses : les deux
+sortent au même endroit, il n'y a rien à régler séparément.
+
+Pour vérifier ce qui joue réellement, le journal le dit à chaque lecture :
+
+```
+lu sur plughw:0,0 : reponse_b_xd6tlo.wav (6.7 s)
+```
+
 ---
 
 ## 4. Réglez le gain BAS, pas fort
